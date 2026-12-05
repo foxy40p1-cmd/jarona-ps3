@@ -5,19 +5,29 @@
 #
 # Necesita las variables PS3DEV y PSL1GHT (las pone el instalador de ps3dev o su imagen de Docker).
 # game.c y mixer.c son los MISMOS de la version de PS2 (../src); solo cambia la capa de plataforma (source/).
+#
+# Basado en los Makefile de ejemplo de PSL1GHT (samples/graphics/blit): se incluye
+# $(PSL1GHT)/ppu_rules (antes: $(PSL1GHT)/host/ppu.mk, que ya no existe).
 
 .SUFFIXES:
+
 ifeq ($(strip $(PSL1GHT)),)
 $(error "PSL1GHT must be set in the environment.")
 endif
 
-include $(PSL1GHT)/host/ppu.mk
+include $(PSL1GHT)/ppu_rules
+
+# Por si la version del SDK no define estas variables
+PORTLIBS       ?= $(PS3DEV)/portlibs/ppu
+LIBPSL1GHT_INC ?= -I$(PSL1GHT)/ppu/include -I$(PORTLIBS)/include
+LIBPSL1GHT_LIB ?= -L$(PSL1GHT)/ppu/lib -L$(PORTLIBS)/lib
 
 TARGET    := JARONA
 BUILD     := build
 SOURCE    := source ../src
 INCLUDE   := ../src
 DATA      :=
+LIBDIRS   := $(PORTLIBS)
 LIBS      := -lrsx -lgcm_sys -laudio -lio -lsysutil -lrt -llv2 -lm
 
 TITLE     := JARONA!
@@ -25,7 +35,9 @@ APPID     := JARO00001
 CONTENTID := UP0001-$(APPID)_00-0000000000000000
 PKGFILES  := release
 
-CFLAGS    += -O2 -Wall -Wno-unused-function -std=gnu99
+CFLAGS    = -O2 -Wall -Wno-unused-function --std=gnu99 -mcpu=cell $(MACHDEP) $(INCLUDE)
+CXXFLAGS  = $(CFLAGS)
+LDFLAGS   = $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 
@@ -45,7 +57,14 @@ export LD := $(CC)
 
 export OFILES := $(CFILES:.c=.o)
 
-export INCLUDES := $(foreach dir,$(INCLUDE),-I$(CURDIR)/$(dir)) -I$(CURDIR)/$(BUILD)
+# Aqui se arma la lista final de -I (incluye las cabeceras de PSL1GHT)
+export INCLUDE := $(foreach dir,$(INCLUDE),-I$(CURDIR)/$(dir)) \
+                  $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
+                  -I$(CURDIR)/$(BUILD) \
+                  $(LIBPSL1GHT_INC)
+
+export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib) \
+                   $(LIBPSL1GHT_LIB)
 
 .PHONY: $(BUILD) clean pkg run prepare
 
