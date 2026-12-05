@@ -25,7 +25,7 @@ LIBPSL1GHT_LIB ?= -L$(PSL1GHT)/ppu/lib -L$(PORTLIBS)/lib
 TARGET    := JARONA
 BUILD     := build
 SOURCE    := source ../src
-INCLUDE   := ../src
+INCLUDE_DIRS := ../src
 DATA      :=
 LIBDIRS   := $(PORTLIBS)
 LIBS      := -lrsx -lgcm_sys -laudio -lio -lsysutil -lrt -llv2 -lm
@@ -57,8 +57,10 @@ export LD := $(CC)
 
 export OFILES := $(CFILES:.c=.o)
 
-# Aqui se arma la lista final de -I (incluye las cabeceras de PSL1GHT)
-export INCLUDE := $(foreach dir,$(INCLUDE),-I$(CURDIR)/$(dir)) \
+# Lista final de -I (incluye las cabeceras de PSL1GHT). Se exporta al make interno;
+# por eso los directorios se guardan en INCLUDE_DIRS y no en INCLUDE (el make interno
+# volveria a asignar INCLUDE y pisaria esta lista).
+export INCLUDE := $(foreach dir,$(INCLUDE_DIRS),-I$(CURDIR)/$(dir)) \
                   $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
                   -I$(CURDIR)/$(BUILD) \
                   $(LIBPSL1GHT_INC)
