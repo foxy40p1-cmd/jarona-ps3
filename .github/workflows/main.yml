@@ -28,6 +28,16 @@ jobs:
                    make clean
                    make pkg'
 
+      # Comprueba que los datos del juego realmente entran en el .pkg
+      - name: Contenido del paquete
+        if: always()
+        run: |
+          ls -l ps3/*.pkg ps3/*.self || true
+          echo "--- release/USRDIR (lo que se copia al pkg) ---"
+          find ps3/release -type f -exec ls -l {} \; || true
+          echo "--- build/pkg (lo que empaqueta el SDK) ---"
+          find ps3/build/pkg -type f -exec ls -l {} \; || true
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
