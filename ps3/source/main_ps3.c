@@ -33,6 +33,7 @@
 #include "platform.h"
 #include "game.h"
 #include "mixer.h"
+#include "data_endian.h"
 
 SYS_PROCESS_PARAM(1001, 0x100000);
 
@@ -247,6 +248,16 @@ static FILE *open_data(const char *name)
 
 void plat_log(const char *msg) { printf("JARONA: %s\n", msg); }
 
+/* Los datos estan en little-endian (PC/PS2); la PS3 es big-endian: se convierten tras leerlos */
+static void to_native(const char *name, uint8_t *buf, uint32_t n)
+{
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+    if (data_to_native(name, buf, n) != 0) printf("JARONA: %s: cabecera incoherente\n", name);
+#else
+    (void)name; (void)buf; (void)n;
+#endif
+}
+
 static long read_all(FILE *f, uint8_t *buf, long n, void (*progress)(uint32_t, uint32_t), long chunk)
 {
     long done = 0;
@@ -278,6 +289,7 @@ void *plat_load(const char *name, uint32_t *size, void (*progress)(uint32_t, uin
     long done = read_all(f, buf, n, progress, 1048576);
     fclose(f);
     if (done != n) { printf("JARONA: %s: lectura incompleta (%ld de %ld)\n", name, done, n); free(buf); return NULL; }
+    to_native(name, buf, (uint32_t)n);
     *size = (uint32_t)n;
     return buf;
 }
@@ -303,6 +315,7 @@ static void loader_entry(void *arg)
         long done = buf ? read_all(f, buf, n, loader_progress, 524288) : 0;
         fclose(f);
         if (!buf || done != n) { free(buf); printf("JARONA: %s: lectura incompleta\n", a_names[i]); ares[i].state = -1; continue; }
+        to_native(a_names[i], buf, (uint32_t)n);
         ares[i].data = buf; ares[i].size = (uint32_t)n;
         __sync_synchronize();
         ares[i].state = 1;
