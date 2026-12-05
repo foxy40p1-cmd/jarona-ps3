@@ -159,10 +159,12 @@ static const Entry *find_entry(const char *name)
 
 static int mk(const char *name, Tex *t, int smooth)
 {
+    char dm[96];
     const Entry *e = find_entry(name);
-    if (!e) { fprintf(stderr, "falta la textura %s\n", name); return -1; }
+    if (!e) { snprintf(dm, sizeof dm, "falta la textura %s", name); plat_log(dm); return -1; }
     t->w = (int)e->w; t->h = (int)e->h;
     t->id = gfx_tex_create(t->w, t->h, texdat + e->off, smooth);
+    if (t->id < 0) { snprintf(dm, sizeof dm, "textura %s: no se pudo crear (%dx%d off=%u)", name, t->w, t->h, (unsigned)e->off); plat_log(dm); }
     return t->id < 0 ? -1 : 0;
 }
 
@@ -249,7 +251,11 @@ int game_load(void)
     draw_bar_screen(0, 0);
     uint32_t sz;
     texdat = load_item(0, &sz); texdat_n = sz;
-    if (!texdat || sz < 8 || memcmp(texdat, "JTEX", 4) != 0) { gstate = G_ERROR; return -1; }
+    if (!texdat || sz < 8 || memcmp(texdat, "JTEX", 4) != 0) {
+        char dm[96];
+        snprintf(dm, sizeof dm, "TEX.DAT invalido: %s, %u bytes", texdat ? "cabecera mala" : "no se pudo cargar", (unsigned)sz);
+        plat_log(dm); gstate = G_ERROR; return -1;
+    }
     item_base += ITEMS[0].weight;
 
     int bad = 0;
@@ -263,19 +269,19 @@ int game_load(void)
     for (int i = 0; i < N_POWER; i++) {
         snprintf(nm, sizeof nm, "power%d", i);
         const Entry *e = find_entry(nm);
-        if (!e) { bad = -1; break; }
+        if (!e) { plat_log("falta un fotograma power"); bad = -1; break; }
         pw_frames[i] = texdat + e->off;
     }
     for (int i = 0; i < OM_COUNT; i++) {
         snprintf(nm, sizeof nm, "om%02d", i);
         const Entry *e = find_entry(nm);
-        if (!e) { bad = -1; break; }
+        if (!e) { plat_log("falta un fotograma om"); bad = -1; break; }
         om_frames[i] = texdat + e->off;
     }
     bad |= mk("power0", &t_power, 0); pw_cur = 0;
     bad |= mk("om00", &t_omega, 0);   om_cur = 0;
     for (int i = 0; i < N_CHARS; i++) { snprintf(nm, sizeof nm, "char%d", i); bad |= mk(nm, &t_char[i], i == 5); }
-    if (bad) { gstate = G_ERROR; return -1; }
+    if (bad) { plat_log("game_load: fallo al preparar las texturas"); gstate = G_ERROR; return -1; }
 
     /* 2) audio: efectos y musica por separado, listos para mezclarse */
     cur_show_title = 1;
