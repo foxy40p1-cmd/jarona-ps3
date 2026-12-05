@@ -184,7 +184,7 @@ static void present(const uint32_t *bb)
     sc.conversion = GCM_TRANSFER_CONVERSION_TRUNCATE;
     sc.format     = GCM_TRANSFER_SCALE_FORMAT_A8R8G8B8;
     sc.origin     = GCM_TRANSFER_ORIGIN_CORNER;
-    sc.operation  = GCM_TRANSFER_OPERATION_SRCCOPY_AND;
+    sc.operation  = 3;                                   /* GCM_TRANSFER_OPERATION_SRCCOPY: copia simple (0 = SRCCOPY_AND, RPCS3 lo rechaza) */
     sc.interp     = GCM_TRANSFER_INTERPOLATOR_LINEAR;
     sc.clipX = 0; sc.clipY = 0; sc.clipW = dw; sc.clipH = dh;
     sc.outX = (u16)((dw - ow) * 0.5f);
