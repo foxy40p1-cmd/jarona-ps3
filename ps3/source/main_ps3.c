@@ -271,13 +271,13 @@ static long file_size(FILE *f)
 void *plat_load(const char *name, uint32_t *size, void (*progress)(uint32_t, uint32_t))
 {
     FILE *f = open_data(name);
-    if (!f) return NULL;
+    if (!f) { printf("JARONA: %s: NO ENCONTRADO (se busco en /dev_hdd0/game/JARO00001/USRDIR/data/, /app_home/data/, usb, ./data/)\n", name); return NULL; }
     long n = file_size(f);
     uint8_t *buf = (n > 0) ? (uint8_t *)memalign(64, (size_t)n + 64) : NULL;
-    if (!buf) { fclose(f); return NULL; }
+    if (!buf) { printf("JARONA: %s: tamano %ld o sin memoria\n", name, n); fclose(f); return NULL; }
     long done = read_all(f, buf, n, progress, 1048576);
     fclose(f);
-    if (done != n) { free(buf); return NULL; }
+    if (done != n) { printf("JARONA: %s: lectura incompleta (%ld de %ld)\n", name, done, n); free(buf); return NULL; }
     *size = (uint32_t)n;
     return buf;
 }
