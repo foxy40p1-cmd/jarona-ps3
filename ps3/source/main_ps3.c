@@ -429,6 +429,13 @@ static Btns pad_read(void)
 
 int main(void)
 {
+    printf("JARONA: build ps3 v3 (endian + diagnostico), %s\n",
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+           "big-endian: conversion de datos ACTIVA"
+#else
+           "little-endian: sin conversion"
+#endif
+    );
     soft_gfx_init();
     video_init();
     ioPadInit(7);
