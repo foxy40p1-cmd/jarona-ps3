@@ -15,11 +15,16 @@ Port de la versión de PS2. **`src/game.c` y `src/mixer.c` no cambian**: solo se
 Si algo falla, estará en `main_ps3.c` (RSX, audio o mando) o en el Makefile.
 
 ## Cómo funciona
-- **Gráficos**: el juego se dibuja por software a 640x448 (igual que en PS2) en memoria principal. Cada fotograma se copia a memoria de la RSX y la RSX lo escala al televisor, centrado y sin deformar (transferencia con escalado, como el ejemplo `blitting` de PSL1GHT).
+- **Gráficos**: el juego se dibuja por software a 854x480 (16:9, `ps3/source/res.h`) en memoria principal. Cada fotograma se copia a memoria de la RSX y la RSX lo escala al televisor: llena la pantalla en 16:9 y deja barras (sin deformar) en 4:3 (transferencia con escalado, como el ejemplo `blitting` de PSL1GHT).
 - **Audio**: el mezclador sigue generando 44,1 kHz; un hilo lo remuestrea a 48 kHz (lineal) y lo entrega a `audio.h` en bloques de 256.
 - **Mando**: X = tocar, Triángulo/Círculo = cambiar, Start = empezar. Se leen todos los mandos conectados.
 - **Tiempo**: reloj real (`sysGetSystemTime`, que se asume en microsegundos), así el juego va a su velocidad aunque la pantalla sea de 50 Hz.
 - **Datos**: se buscan en `/dev_hdd0/game/JARO00001/USRDIR/data/`, `/app_home/data/`, `/dev_usb000/JARONA/data/` y `./data/`.
+
+## Cambios recientes (sin probar en consola)
+- **16:9**: resolución interna 854x480 (`res.h`). `game.c` se coloca solo según `gfx_width()/gfx_height()`.
+- **Escena del árbol lenta**: `blit_rect` usa un camino entero para texturas pixeladas, `put()` sin divisiones y, pasado el fundido, `game.c` ya no dibuja la escena de debajo. En PC: 1,83 ms → 0,22 ms por fotograma.
+- **No aparece en el XMB**: el paquete llevaba el `PARAM.SFO` y el icono por defecto del SDK. Ahora hay `ps3/sfo.xml` (CATEGORY=HG) e `ps3/ICON0.PNG` explícitos en el Makefile; el workflow estaba en una carpeta mal escrita (`.github / workflows /`) y no se ejecutaba.
 
 ## Compilar (en el PC)
 Necesitas ps3dev (toolchain + PSL1GHT). Con Docker:

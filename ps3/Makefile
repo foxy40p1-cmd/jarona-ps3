@@ -33,7 +33,9 @@ LIBS      := -lrsx -lgcm_sys -laudio -lio -lsysutil -lrt -llv2 -lm
 TITLE     := JARONA!
 APPID     := JARO00001
 CONTENTID := UP0001-$(APPID)_00-0000000000000000
-PKGFILES  := release
+PKGFILES  := $(CURDIR)/release
+ICON0     := $(CURDIR)/ICON0.PNG
+SFOXML    := $(CURDIR)/sfo.xml
 
 CFLAGS    = -O2 -Wall -Wno-unused-function --std=gnu99 -mcpu=cell $(MACHDEP) $(INCLUDE)
 CXXFLAGS  = $(CFLAGS)

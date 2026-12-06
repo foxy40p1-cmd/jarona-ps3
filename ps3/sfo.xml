@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PARAM.SFO de JARONA!. TITLE y TITLE_ID los rellena `make pkg` con TITLE y APPID del Makefile.
+     CATEGORY HG = juego instalado en el disco duro: es lo que hace que salga en Juego (XMB) / en la lista de RPCS3. -->
+<sfo>
+  <value name="APP_VER" type="string">01.00</value>
+  <value name="ATTRIBUTE" type="integer">0</value>
+  <value name="BOOTABLE" type="integer">1</value>
+  <value name="CATEGORY" type="string">HG</value>
+  <value name="LICENSE" type="string">Homebrew</value>
+  <value name="PARENTAL_LEVEL" type="integer">1</value>
+  <value name="PS3_SYSTEM_VER" type="string">00.9000</value>
+  <value name="RESOLUTION" type="integer">63</value>
+  <value name="SOUND_FORMAT" type="integer">1</value>
+  <value name="TITLE" type="string">JARONA!</value>
+  <value name="TITLE_ID" type="string">JARO00001</value>
+  <value name="VERSION" type="string">01.00</value>
+</sfo>
