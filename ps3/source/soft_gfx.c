@@ -1,5 +1,5 @@
 /*
- * Rasterizador por software (ARGB, 640x448) para JARONA! en PS3.
+ * Rasterizador por software (ARGB, GW x GH de res.h) para JARONA! en PS3.
  * Implementa las funciones gfx_* de platform.h salvo gfx_end(), que presenta el fotograma en la pantalla.
  * No depende de PSL1GHT: se compila y se prueba en un PC (tests/).
  */
@@ -10,11 +10,10 @@
 #include <malloc.h>
 #include "platform.h"
 
-#define GW 640
-#define GH 448
+#include "res.h"
 
 /* ===================================================================================== */
-/*  Rasterizador por software (640x448, ARGB). Misma geometria que tests/main_host.c       */
+/*  Rasterizador por software (GW x GH, ARGB; ver res.h). Misma geometria que tests/main_host.c       */
 /* ===================================================================================== */
 static uint32_t *bb;                                 /* fotograma en memoria principal */
 
@@ -62,17 +61,17 @@ void gfx_begin(uint8_t r, uint8_t g, uint8_t b)
     for (int i = 0; i < GW * GH; i++) bb[i] = c;
 }
 
-/* a: 0..256 */
+/* a: 0..256. Sin divisiones ni multiplicaciones con signo: la PPU de la PS3 es lenta con ellas */
 static inline void put(uint32_t *d, int sr, int sg, int sb, int a)
 {
     if (a <= 0) return;
     if (a >= 256) { *d = 0xFF000000u | ((uint32_t)sr << 16) | ((uint32_t)sg << 8) | (uint32_t)sb; return; }
     uint32_t p = *d;
-    int dr = (p >> 16) & 255, dg = (p >> 8) & 255, db = p & 255;
-    dr += ((sr - dr) * a) / 256;
-    dg += ((sg - dg) * a) / 256;
-    db += ((sb - db) * a) / 256;
-    *d = 0xFF000000u | ((uint32_t)dr << 16) | ((uint32_t)dg << 8) | (uint32_t)db;
+    int ia = 256 - a;
+    uint32_t dr = (((p >> 16) & 255) * ia + sr * a) >> 8;
+    uint32_t dg = (((p >> 8) & 255) * ia + sg * a) >> 8;
+    uint32_t db = ((p & 255) * ia + sb * a) >> 8;
+    *d = 0xFF000000u | (dr << 16) | (dg << 8) | db;
 }
 
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -83,6 +82,11 @@ void gfx_rect(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t 
     if (a <= 0) return;
     int x0 = clampi((int)floorf(x + 0.5f), 0, GW), x1 = clampi((int)floorf(x + w + 0.5f), 0, GW);
     int y0 = clampi((int)floorf(y + 0.5f), 0, GH), y1 = clampi((int)floorf(y + h + 0.5f), 0, GH);
+    if (a >= 256) {                                   /* opaco: relleno directo */
+        uint32_t c = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+        for (int j = y0; j < y1; j++) { uint32_t *d = &bb[j * GW]; for (int i = x0; i < x1; i++) d[i] = c; }
+        return;
+    }
     for (int j = y0; j < y1; j++) {
         uint32_t *d = &bb[j * GW];
         for (int i = x0; i < x1; i++) put(&d[i], r, g, b, a);
@@ -116,7 +120,12 @@ static inline void sample(const Tex *t, float u, float v, int *r, int *g, int *b
     *b = ch[0]; *g = ch[1]; *r = ch[2]; *a = ch[3];
 }
 
-/* rectangulo alineado con los ejes (el caso habitual): sin calculos de triangulo */
+/* rectangulo alineado con los ejes (el caso habitual): sin calculos de triangulo.
+ * Camino rapido para texturas pixeladas (smooth=0, como el arbol secreto): la columna de origen de cada x se
+ * calcula UNA vez por llamada y el bucle interno solo usa enteros (antes hacia floorf/float->int por pixel,
+ * que en la PPU de la PS3 es muy lento). */
+static int col_u[GW + 1];
+
 static void blit_rect(const Tex *t, float x0, float y0, float x1, float y1, float alpha)
 {
     int a256 = (int)(alpha * 256.0f + 0.5f);
@@ -124,6 +133,29 @@ static void blit_rect(const Tex *t, float x0, float y0, float x1, float y1, floa
     float sx = t->w / (x1 - x0), sy = t->h / (y1 - y0);
     int ix0 = clampi((int)ceilf(x0 - 0.5f), 0, GW), ix1 = clampi((int)ceilf(x1 - 0.5f), 0, GW);
     int iy0 = clampi((int)ceilf(y0 - 0.5f), 0, GH), iy1 = clampi((int)ceilf(y1 - 0.5f), 0, GH);
+    if (!t->smooth) {
+        for (int x = ix0; x < ix1; x++) col_u[x] = clampi((int)floorf((x + 0.5f - x0) * sx), 0, t->w - 1);
+        for (int y = iy0; y < iy1; y++) {
+            int iy = clampi((int)floorf((y + 0.5f - y0) * sy), 0, t->h - 1);
+            const uint32_t *row = &t->px[iy * t->w];
+            uint32_t *d = &bb[y * GW];
+            if (a256 >= 256) {
+                for (int x = ix0; x < ix1; x++) {
+                    uint32_t p = row[col_u[x]];
+                    uint32_t a = p >> 24;
+                    if (a == 255) d[x] = p;                                   /* opaco: copia directa */
+                    else if (a) put(&d[x], (p >> 16) & 255, (p >> 8) & 255, p & 255, (int)a + (int)(a >> 7));
+                }
+            } else {
+                for (int x = ix0; x < ix1; x++) {
+                    uint32_t p = row[col_u[x]];
+                    uint32_t a = p >> 24;
+                    if (a) put(&d[x], (p >> 16) & 255, (p >> 8) & 255, p & 255, (int)((a * (uint32_t)a256) >> 8));
+                }
+            }
+        }
+        return;
+    }
     for (int y = iy0; y < iy1; y++) {
         float v = (y + 0.5f - y0) * sy;
         uint32_t *d = &bb[y * GW];

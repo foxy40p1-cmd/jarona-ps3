@@ -34,11 +34,11 @@
 #include "game.h"
 #include "mixer.h"
 #include "data_endian.h"
+#include "res.h"
 
 SYS_PROCESS_PARAM(1001, 0x100000);
 
-#define GW 640                      /* resolucion interna del juego (como la PS2 NTSC) */
-#define GH 448
+/* resolucion interna del juego: GW x GH en res.h (854x480, 16:9) */
 
 #define CB_SIZE    0x100000
 #define HOST_SIZE  (32 * 1024 * 1024)
@@ -175,9 +175,11 @@ static void present(const uint32_t *bb)
     rsxSetBlendEquation(ctx, GCM_FUNC_ADD, GCM_FUNC_ADD);
     rsxSetBlendEnable(ctx, GCM_TRUE);
 
+    /* En un televisor 16:9 el fotograma (16:9) llena toda la pantalla; si la consola esta en 4:3 se deja
+     * con barras negras en vez de deformarlo. */
     float zx = (float)dw / GW, zy = (float)dh / GH;
-    float z = zx < zy ? zx : zy;
-    float ow = GW * z, oh = GH * z;
+    if (zx < zy * 0.99f || zx > zy * 1.01f) { if (zx < zy) zy = zx; else zx = zy; }
+    float ow = GW * zx, oh = GH * zy;
 
     gcmTransferScale sc;
     gcmTransferSurface sf;
@@ -192,8 +194,8 @@ static void present(const uint32_t *bb)
     sc.outY = (u16)((dh - oh) * 0.5f);
     sc.outW = (u16)ow;
     sc.outH = (u16)oh;
-    sc.ratioX = rsxGetFixedSint32(1.0f / z);
-    sc.ratioY = rsxGetFixedSint32(1.0f / z);
+    sc.ratioX = rsxGetFixedSint32(1.0f / zx);
+    sc.ratioY = rsxGetFixedSint32(1.0f / zy);
     sc.inX = rsxGetFixedUint16(0);
     sc.inY = rsxGetFixedUint16(0);
     sc.inW = GW;
