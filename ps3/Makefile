@@ -30,7 +30,7 @@ DATA      :=
 LIBDIRS   := $(PORTLIBS)
 LIBS      := -lrsx -lgcm_sys -laudio -lio -lsysutil -lrt -llv2 -lm
 
-TITLE     := JARONA!
+TITLE     := Click the Flowery!
 APPID     := JARO00001
 CONTENTID := UP0001-$(APPID)_00-0000000000000000
 PKGFILES  := $(CURDIR)/release
