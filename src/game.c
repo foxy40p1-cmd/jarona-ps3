@@ -667,8 +667,28 @@ static void draw_orbit(float cx, float cy)
     }
 }
 
+/* arbol de la escena secreta (sobre lo que ya haya dibujado) */
+static void draw_secret_tree(float a)
+{
+    int32_t total_ms = 0; for (int i = 0; i < tree_count; i++) total_ms += tree_ms[i];
+    int32_t m = (g_now - secret_t0) % total_ms, f = 0;
+    while (f < tree_count - 1 && m >= tree_ms[f]) { m -= tree_ms[f]; f++; }
+    if (f != tree_cur) tree_expand(f);
+    float s = 560.0f / t_tree.w; float sh = ((float)SH - 8) / t_tree.h; if (sh < s) s = sh;
+    s = floorf(s * 2) / 2;                                      /* escala en pasos de 0.5: pixeles nitidos */
+    draw_tex_scaled(&t_tree, SW / 2.0f, SH / 2.0f, s, a);
+}
+
 static void draw_scene(void)
 {
+    /* Pasado el fundido (.5 s) la pantalla es negra opaca: no hace falta dibujar la escena de debajo (ahorra
+     * un fotograma entero de rasterizado por software en la PS3, donde esta escena iba a ~6 fps). */
+    if (secret_on && tree_ready && g_now - secret_t0 >= 500) {
+        gfx_begin(0, 0, 0);
+        draw_secret_tree(1.0f);
+        gfx_end();
+        return;
+    }
     gfx_begin(BG_R, BG_G, BG_B);
 
     /* disposicion vertical: titulo, escenario, suelo, boton (centrado en pantalla) */
@@ -723,13 +743,7 @@ static void draw_scene(void)
     if (secret_on) {
         float a = ease(E_EASE, clamp01((float)(g_now - secret_t0) / 500.0f));
         gfx_rect(0, 0, (float)SW, (float)SH, 0, 0, 0, a);
-        int32_t total_ms = 0; for (int i = 0; i < tree_count; i++) total_ms += tree_ms[i];
-        int32_t m = (g_now - secret_t0) % total_ms, f = 0;
-        while (f < tree_count - 1 && m >= tree_ms[f]) { m -= tree_ms[f]; f++; }
-        if (f != tree_cur) tree_expand(f);
-        float s = 560.0f / t_tree.w; float sh = ((float)SH - 8) / t_tree.h; if (sh < s) s = sh;
-        s = floorf(s * 2) / 2;                                      /* escala en pasos de 0.5: pixeles nitidos */
-        draw_tex_scaled(&t_tree, SW / 2.0f, SH / 2.0f, s, a);
+        draw_secret_tree(a);
     }
     gfx_end();
 }
