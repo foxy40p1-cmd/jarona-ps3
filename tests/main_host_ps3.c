@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "../ps3/source/res.h"
 
 extern void soft_gfx_init(void);
 extern const uint32_t *soft_gfx_frame(void);
@@ -18,8 +19,8 @@ void gfx_end(void)
     frame_no++;
     if (dump_name) {
         const uint32_t *p = soft_gfx_frame();
-        FILE *f = fopen(dump_name, "wb"); fprintf(f, "P6\n640 448\n255\n");
-        for (int i = 0; i < 640 * 448; i++) { fputc((p[i] >> 16) & 255, f); fputc((p[i] >> 8) & 255, f); fputc(p[i] & 255, f); }
+        FILE *f = fopen(dump_name, "wb"); fprintf(f, "P6\n%d %d\n255\n", GW, GH);
+        for (int i = 0; i < GW * GH; i++) { fputc((p[i] >> 16) & 255, f); fputc((p[i] >> 8) & 255, f); fputc(p[i] & 255, f); }
         fclose(f); dump_name = NULL;
     }
 }
