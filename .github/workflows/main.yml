@@ -1,19 +1,48 @@
 name: build-ps3
 on: [workflow_dispatch, push]
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Muestra el layout real del SDK de la imagen (util si algo vuelve a fallar)
+      - name: Diagnostico del SDK
+        run: |
+          docker run --rm ghcr.io/altps3/ps3dev:latest sh -c '
+            export PS3DEV=/usr/local/ps3dev PSL1GHT=/usr/local/ps3dev
+            ls -1 $PSL1GHT | head -40
+            echo "--- ppu_rules / base_rules ---"
+            ls -l $PSL1GHT/ppu_rules $PSL1GHT/base_rules
+            echo "--- variables que define ppu_rules ---"
+            grep -nE "^(export )?(MACHDEP|PORTLIBS|LIBPSL1GHT_INC|LIBPSL1GHT_LIB|PKG|SFO|SFOXML|PKGFILES)" $PSL1GHT/ppu_rules $PSL1GHT/base_rules || true
+          '
+
       - name: Compilar JARONA.self y JARONA.pkg (PS3)
         run: |
-          docker run --rm -v "$PWD":/src -w /src/ps3 ps3dev/ps3dev:latest \
-            sh -c "(apk add --no-cache make python3 || true) && make pkg && echo === TAMANOS === && ls -la *.self *.pkg *.elf 2>&1 && echo === CONTENIDO DEL PAQUETE === && ls -laR build/pkg release 2>&1"
+          docker run --rm -v "$PWD":/build -w /build/ps3 ghcr.io/altps3/ps3dev:latest \
+            sh -c 'export PS3DEV=/usr/local/ps3dev
+                   export PSL1GHT=$PS3DEV
+                   export PATH="$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin"
+                   make clean
+                   make pkg'
+
+      # Comprueba que los datos del juego realmente entran en el .pkg
+      - name: Contenido del paquete
+        if: always()
+        run: |
+          ls -l ps3/*.pkg ps3/*.self || true
+          echo "--- release/USRDIR (lo que se copia al pkg) ---"
+          find ps3/release -type f -exec ls -l {} \; || true
+          echo "--- build/pkg (lo que empaqueta el SDK) ---"
+          find ps3/build/pkg -type f -exec ls -l {} \; || true
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: jarona-ps3
+          if-no-files-found: warn
           path: |
-            ps3/JARONA.self
-            ps3/JARONA.pkg
-            ps3/JARONA.fake.self
+            ps3/*.self
+            ps3/*.pkg
