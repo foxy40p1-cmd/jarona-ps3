@@ -436,6 +436,12 @@ static u8 pad_stack[16 * 1024] __attribute__((aligned(16)));
 #define PAD_CIRCLE   0x2000
 #define PAD_TRIANGLE 0x1000
 #define PAD_START    0x0008
+#ifndef PAD_UP
+#define PAD_UP       0x0010
+#define PAD_RIGHT    0x0020
+#define PAD_DOWN     0x0040
+#define PAD_LEFT     0x0080
+#endif
 #endif
 
 #ifndef PAD_SELECT
@@ -556,6 +562,10 @@ int main(int argc, char **argv)
         in.swap_down  = (pressed  & (PAD_TRIANGLE | PAD_CIRCLE)) != 0;
         in.swap_up    = (released & (PAD_TRIANGLE | PAD_CIRCLE)) != 0;
         in.start_down = (pressed  & PAD_START) != 0;
+        in.up_down    = (pressed  & PAD_UP) != 0;
+        in.down_down  = (pressed  & PAD_DOWN) != 0;
+        in.left_down  = (pressed  & PAD_LEFT) != 0;
+        in.right_down = (pressed  & PAD_RIGHT) != 0;
         if (pressed & PAD_SELECT) dbg_show = !dbg_show;                /* SELECT: oculta o muestra los indicadores */
         prev = cur;
 

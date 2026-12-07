@@ -26,6 +26,11 @@ Si algo falla, estará en `main_ps3.c` (RSX, audio o mando) o en el Makefile.
 - **Escena del árbol lenta**: `blit_rect` usa un camino entero para texturas pixeladas, `put()` sin divisiones y, pasado el fundido, `game.c` ya no dibuja la escena de debajo. En PC: 1,83 ms → 0,22 ms por fotograma.
 - **No aparece en el XMB**: el paquete llevaba el `PARAM.SFO` y el icono por defecto del SDK. Ahora hay `ps3/sfo.xml` (CATEGORY=HG) e `ps3/ICON0.PNG` explícitos en el Makefile; el workflow estaba en una carpeta mal escrita (`.github / workflows /`) y no se ejecutaba.
 
+## Menu, opciones, contador y musica HD
+- Tras la carga: **Iniciar** / **Opciones** (cruceta + X; Start inicia directamente). Opciones: volumen de musica y de efectos, **Musica HD** (estereo 44,1 kHz, 16 MB, se carga solo al activarla), contador de clics si/no, Volver (O tambien vuelve).
+- El contador (esquina superior izquierda) cuenta las pulsaciones de X desde que se pulsa Iniciar. No se guarda al salir.
+- `tools/add_menu_assets.py Flowerman_Arrangement.ogg man.ogg` regenera TEX.DAT (texturas del menu) y MUSICA/SECRETO (.ULW normal y _HD.ULW). El Makefile define `JARONA_HD` (en PS2 no existe la opcion HD).
+
 ## Compilar (en el PC)
 Necesitas ps3dev (toolchain + PSL1GHT). Con Docker:
 

@@ -330,6 +330,7 @@ void plat_async_begin(const char *const *names, int n)
     sys_ppu_thread_t tid;
     a_names = names;
     a_n = n < 8 ? n : 8;
+    for (int i = 0; i < a_n; i++) { ares[i].state = 0; ares[i].data = NULL; ares[i].size = 0; ares[i].done = 0; ares[i].total = 0; }
     int r = sysThreadCreate(&tid, loader_entry, NULL, 1500, 0x10000, 0, (char *)"jarona_loader");
     if (r != 0) { printf("JARONA: no se pudo crear el hilo de carga (%d)\n", r); for (int i = 0; i < a_n; i++) ares[i].state = -1; }
 }
@@ -357,22 +358,24 @@ static volatile int audio_ok;
 #define CHUNK 64                                   /* tramas que se piden al mezclador de una vez (par) */
 static int16_t  chunk[CHUNK * 2];
 static int      chunk_pos = CHUNK;
-static float    rs_prev, rs_cur, rs_ph = 1.0f;
+static float    rs_prevL, rs_curL, rs_prevR, rs_curR, rs_ph = 1.0f;
 
-static float next_input(void)
+static void next_input(void)
 {
     if (chunk_pos >= CHUNK) { mixer_render(chunk, CHUNK); chunk_pos = 0; }
-    return (float)chunk[chunk_pos++ * 2] * (1.0f / 32768.0f);       /* la mezcla es mono: canal izquierdo */
+    rs_prevL = rs_curL; rs_prevR = rs_curR;
+    rs_curL = (float)chunk[chunk_pos * 2 + 0] * (1.0f / 32768.0f);       /* la mezcla es estereo (la musica HD lo usa) */
+    rs_curR = (float)chunk[chunk_pos * 2 + 1] * (1.0f / 32768.0f);
+    chunk_pos++;
 }
 
 static void fill_block(float *out)
 {
     const float step = 44100.0f / 48000.0f;
     for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-        while (rs_ph >= 1.0f) { rs_ph -= 1.0f; rs_prev = rs_cur; rs_cur = next_input(); }
-        float s = rs_prev + (rs_cur - rs_prev) * rs_ph;
-        out[i * 2 + 0] = s;
-        out[i * 2 + 1] = s;
+        while (rs_ph >= 1.0f) { rs_ph -= 1.0f; next_input(); }
+        out[i * 2 + 0] = rs_prevL + (rs_curL - rs_prevL) * rs_ph;
+        out[i * 2 + 1] = rs_prevR + (rs_curR - rs_prevR) * rs_ph;
         rs_ph += step;
     }
 }
@@ -410,11 +413,11 @@ int plat_audio_ready(void) { return audio_ok; }
 /* ===================================================================================== */
 /*  Mando y bucle principal                                                               */
 /* ===================================================================================== */
-typedef struct { int cross, circle, triangle, start; } Btns;
+typedef struct { int cross, circle, triangle, start, up, down, left, right; } Btns;
 
 static Btns pad_read(void)
 {
-    Btns b = { 0, 0, 0, 0 };
+    Btns b = { 0, 0, 0, 0, 0, 0, 0, 0 };
     padInfo info;
     padData d;
     ioPadGetInfo(&info);
@@ -425,6 +428,10 @@ static Btns pad_read(void)
         b.circle   |= d.BTN_CIRCLE;
         b.triangle |= d.BTN_TRIANGLE;
         b.start    |= d.BTN_START;
+        b.up       |= d.BTN_UP;
+        b.down     |= d.BTN_DOWN;
+        b.left     |= d.BTN_LEFT;
+        b.right    |= d.BTN_RIGHT;
     }
     return b;
 }
@@ -455,7 +462,7 @@ int main(void)
 
     /* tiempo real: el juego va a su velocidad aunque la pantalla sea de 50 Hz o el emulador vaya lento */
     s64 t0 = sysGetSystemTime();
-    Btns prev = { 0, 0, 0, 0 };
+    Btns prev = { 0, 0, 0, 0, 0, 0, 0, 0 };
     while (running) {
         Btns cur = pad_read();
         GameInput in;
@@ -465,6 +472,10 @@ int main(void)
         in.swap_down  = (cur.triangle && !prev.triangle) || (cur.circle && !prev.circle);
         in.swap_up    = (!cur.triangle && prev.triangle) || (!cur.circle && prev.circle);
         in.start_down = cur.start && !prev.start;
+        in.up_down    = cur.up && !prev.up;
+        in.down_down  = cur.down && !prev.down;
+        in.left_down  = cur.left && !prev.left;
+        in.right_down = cur.right && !prev.right;
         prev = cur;
         game_frame((uint32_t)((sysGetSystemTime() - t0) / 1000), &in);     /* dibuja y espera al vsync (gfx_end) */
     }

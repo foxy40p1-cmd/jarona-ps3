@@ -43,6 +43,7 @@ static struct { void *d; uint32_t n; int st; } ar[8]; static int ar_n;
 void plat_async_begin(const char *const *names, int n)
 {
     ar_n = n;
+    for (int i = 0; i < n; i++) { ar[i].d = NULL; ar[i].n = 0; ar[i].st = 0; }
     for (int i = 0; i < n; i++) { ar[i].d = plat_load(names[i], &ar[i].n, NULL); ar[i].st = ar[i].d ? 1 : -1; }
 }
 int plat_async_poll(int i, void **d, uint32_t *n) { if (i < 0 || i >= ar_n) return -1; if (ar[i].st == 1) { *d = ar[i].d; *n = ar[i].n; } return ar[i].st; }
@@ -64,13 +65,35 @@ int main(void)
     int swaps = 0; uint32_t next_swap = 0, swap_up_at = 0; int swap_pending = 0;
     int snapped_pose = 0, snapped_orbit = 0, snapped_flash = 0, snapped_om = 0, snapped_btn = 0, snapped_sec = 0, snapped_pow = 0, snapped_slide = 0;
     uint32_t last_log = 0; double audio_acc = 0;
+    long hd_frames = 0, hd_stereo = 0, sd_frames = 0, sd_stereo = 0; int hd_peak = 0;
     for (int fr = 0; fr < 60 * 75; fr++) {
         now = (uint32_t)(fr * FRAME);
         memset(&in, 0, sizeof in);
-        if (fr == 240) in.start_down = 1;                  /* tras terminar la barra de carga */
+        /* menu: Opciones -> volumenes, musica HD, contador -> volver -> Iniciar (tras terminar la barra de carga) */
+        switch (fr) {
+        case 236: in.down_down = 1; break;                 /* cursor en Opciones */
+        case 238: snap("menu"); break;
+        case 240: in.tap_down = 1; break;                  /* entra en Opciones */
+        case 242: snap("opciones"); break;
+        case 244: case 246: in.left_down = 1; break;       /* musica 10 -> 8 */
+        case 248: in.down_down = 1; break;
+        case 250: in.left_down = 1; break;                 /* efectos 10 -> 9 */
+        case 252: in.down_down = 1; break;                 /* fila Musica HD */
+        case 254: in.tap_down = 1; break;                  /* HD si */
+        case 400: snap("opciones_hd"); break;
+        case 402: in.down_down = 1; break;                 /* fila Contador */
+        case 404: in.tap_down = 1; break;                  /* contador no */
+        case 406: snap("opciones_cnt_no"); break;
+        case 408: in.tap_down = 1; break;                  /* contador si */
+        case 410: in.down_down = 1; break;                 /* fila Volver */
+        case 412: in.tap_down = 1; break;
+        case 414: in.up_down = 1; break;                   /* cursor en Iniciar */
+        case 416: in.tap_down = 1; break;                  /* Iniciar */
+        default: break;
+        }
         const char *st = game_debug_state();
         uint32_t t0 = 6000;                                   /* los toques empiezan a 1 s */
-        if (now >= t0 && taps_fired < 30 && now >= t0 + (uint32_t)taps_fired * 150) { in.tap_down = 1; up_at = now + 60; up_pending = 1; taps_fired++; }
+        if (now >= t0 && fr > 420 && taps_fired < 30 && now >= t0 + (uint32_t)taps_fired * 150) { in.tap_down = 1; up_at = now + 60; up_pending = 1; taps_fired++; }
         if (up_pending && now >= up_at && !in.tap_down) { in.tap_up = 1; up_pending = 0; }
         if (strstr(st, "swaplocked=0") && !next_swap) next_swap = now + 4500;   /* primero se deja ver Omega y el boton */
         if (next_swap && (strstr(st, "omega") == st || strstr(st, "normal") == st) && strstr(st, "swaplocked=0") && swaps < 8 && now >= next_swap && !swap_pending && !strstr(st, "secret=1")) {
@@ -90,13 +113,22 @@ int main(void)
         if (strstr(st, "secret=1") && !snapped_sec) { snap("secreto_ini"); snapped_sec = 1; }
         /* audio simulado: 735 muestras a 44.1 k por fotograma */
         audio_acc += FRAME * 44.1;
-        while (audio_acc >= 1024) { mixer_render(ablk, 1024); fwrite(ablk, 2, 2048, wav); audio_acc -= 1024; }
+        while (audio_acc >= 1024) {
+            mixer_render(ablk, 1024); fwrite(ablk, 2, 2048, wav); audio_acc -= 1024;
+            int hd = mixer_hd_active();
+            for (int k = 0; k < 1024; k++) {
+                int l = ablk[k * 2], r = ablk[k * 2 + 1];
+                if (hd) { hd_frames++; if (l != r) hd_stereo++; if (abs(l) > hd_peak) hd_peak = abs(l); }
+                else { sd_frames++; if (l != r) sd_stereo++; }
+            }
+        }
         if (snapped_sec && strstr(st, "secret=1") && now > 0) {
             static uint32_t sec_now; if (!sec_now) sec_now = now;
             if (now - sec_now > 1200 && snap_n < 40) { snap("secreto"); sec_now = now + 100000; }
         }
     }
     fclose(wav);
+    printf("audio: SD %ld tramas (%ld con L!=R), HD %ld tramas (%ld con L!=R, pico %d)\n", sd_frames, sd_stereo, hd_frames, hd_stereo, hd_peak);
     printf("snapshots: %d, taps: %d, swaps: %d\n", snap_n, taps_fired, swaps);
     return 0;
 }

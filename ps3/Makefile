@@ -37,7 +37,7 @@ PKGFILES  := $(CURDIR)/release
 ICON0     := $(CURDIR)/ICON0.PNG
 SFOXML    := $(CURDIR)/sfo.xml
 
-CFLAGS    = -O2 -Wall -Wno-unused-function --std=gnu99 -mcpu=cell $(MACHDEP) $(INCLUDE)
+CFLAGS    = -O2 -DJARONA_HD -Wall -Wno-unused-function --std=gnu99 -mcpu=cell $(MACHDEP) $(INCLUDE)
 CXXFLAGS  = $(CFLAGS)
 LDFLAGS   = $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
@@ -84,7 +84,7 @@ clean:
 # Solo los ficheros que el juego realmente lee (los .PCM sueltos ya van dentro de SFX.DAT / .ULW)
 prepare:
 	@mkdir -p release/USRDIR/data
-	@for f in TEX.DAT SFX.DAT TREE.DAT MUSICA.ULW SECRETO.ULW; do cp -f ../data/$$f release/USRDIR/data/ || exit 1; done
+	@for f in TEX.DAT SFX.DAT TREE.DAT MUSICA.ULW SECRETO.ULW MUSICA_HD.ULW SECRETO_HD.ULW; do cp -f ../data/$$f release/USRDIR/data/ || exit 1; done
 
 run: $(BUILD)
 	@$(PS3LOADAPP) $(OUTPUT).self

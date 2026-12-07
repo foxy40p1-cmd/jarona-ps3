@@ -46,7 +46,7 @@ static const float CHAR_W[N_CHARS] = { 16.45f, 8.71f, 17.0f, 11.24f, 10.85f, 13.
 static const float CHAR_H[N_CHARS] = { 17.0f, 17.0f, 11.33f, 17.0f, 17.0f, 17.0f };
 
 /* ---------------- estado ---------------- */
-typedef enum { G_LOADING, G_START, G_PLAY, G_ERROR } GState;
+typedef enum { G_LOADING, G_START, G_OPTIONS, G_PLAY, G_ERROR } GState;
 typedef enum { P_TAP1, P_BUSY, P_OMEGA, P_NORMAL } Phase;
 
 typedef struct { int id, w, h; } Tex;
@@ -88,6 +88,15 @@ static int32_t swap_times[16]; static int swap_n;
 static int32_t orbit_start, imp_start = -1;
 static int32_t secret_t0;
 static float load_frac;
+
+/* ---- menu, opciones y contador de clics ---- */
+static int menu_sel;                          /* 0 = Iniciar, 1 = Opciones */
+static int opt_sel;                           /* fila elegida en Opciones */
+static int opt_music = 10, opt_sfx = 10;      /* volumenes 0..10 */
+static int opt_hd, opt_counter = 1;           /* musica HD si/no, contador visible si/no */
+static int clicks_total;                      /* pulsaciones de X sobre Flowery desde que se pulso Iniciar */
+static Tex t_m_start, t_m_start_p, t_m_opts, t_m_opts_p, t_m_hint, t_o_title, t_o_hint;
+static Tex t_o_music, t_o_sfx, t_o_hd, t_o_cnt, t_o_back, t_v_si, t_v_no, t_clics, t_digit[10];
 
 /* ---------------- temporizadores (setTimeout) ---------------- */
 enum { EV_POWERUP, EV_POWER_STEP, EV_TRANSFORM, EV_IMPLODE };
@@ -169,13 +178,14 @@ static int mk(const char *name, Tex *t, int smooth)
 }
 
 static void draw_bar_screen(int show_title, float frac);
+static void draw_counter(void);
 
 /* ---- carga en segundo plano (hilo aparte): musica (4 MB), pista secreta (1.3 MB) y arbol secreto (0.7 MB) ---- */
 /* Orden: primero el arbol (0.7 MB, lo unico que necesita la escena secreta), luego la musica y la pista secreta */
 /* tamanos aproximados (MB) para repartir la barra de carga */
 #define STARTUP_MB 1.5f
-static const float BG_MB[3] = { 0.66f, 4.04f, 1.25f };
-#define TOTAL_MB (STARTUP_MB + 0.66f + 4.04f + 1.25f)
+static const float BG_MB[3] = { 0.66f, 4.04f, 0.24f };
+#define TOTAL_MB (STARTUP_MB + 0.66f + 4.04f + 0.24f)
 static const char *const BG_FILES[3] = { "TREE.DAT", "MUSICA.ULW", "SECRETO.ULW" };
 static int bg_done[3];
 static int music_wanted, music_loaded, tree_ready;
@@ -220,6 +230,48 @@ static void bg_poll(void)
     }
 }
 
+/* ---- musica HD: se carga SOLO si el jugador la activa en Opciones (16 MB; en la PS2 no existe: JARONA_HD no se define) ---- */
+#ifdef JARONA_HD
+static const char *const HD_FILES[2] = { "SECRETO_HD.ULW", "MUSICA_HD.ULW" };
+static int hd_done[2];
+static int hd_state;                         /* 0 sin pedir, 1 cargando, 2 lista, -1 fallo */
+
+static void hd_request(void)
+{
+    if (hd_state == 1 || hd_state == 2 || !all_bg_done()) return;
+    hd_state = 1; hd_done[0] = hd_done[1] = 0;
+    plat_async_begin(HD_FILES, 2);
+}
+
+static void hd_poll(void)
+{
+    if (hd_state != 1) return;
+    for (int i = 0; i < 2; i++) {
+        if (hd_done[i]) continue;
+        void *data = NULL; uint32_t size = 0;
+        int r = plat_async_poll(i, &data, &size);
+        if (r == 0) return;
+        hd_done[i] = 1;
+        if (r < 0 || !data) { plat_log("fallo cargando la musica HD"); hd_state = -1; return; }
+        if (i == 0) mixer_set_secret_hd((const uint8_t *)data, size);
+        else        mixer_set_music_hd((const uint8_t *)data, size);
+    }
+    hd_state = 2;
+    plat_log("musica HD lista");
+    mixer_set_hd(opt_hd);
+}
+#endif
+
+static void apply_hd(void)
+{
+#ifdef JARONA_HD
+    if (opt_hd) { hd_request(); if (hd_state == 2) mixer_set_hd(1); }
+    else mixer_set_hd(0);
+#endif
+}
+
+static void apply_volumes(void) { mixer_set_volumes(opt_music / 10.0f, opt_sfx / 10.0f); }
+
 typedef struct { const char *name; float weight; } Item;
 static const Item ITEMS[] = {
     { "TEX.DAT", 0.9f }, { "SFX.DAT", 0.6f },
@@ -263,6 +315,13 @@ int game_load(void)
     bad |= mk("start", &t_start, 0); bad |= mk("start_p", &t_start_p, 0);
     bad |= mk("btnA", &t_btnA, 0); bad |= mk("btnA_p", &t_btnA_p, 0);
     bad |= mk("btnB", &t_btnB, 0); bad |= mk("btnB_p", &t_btnB_p, 0);
+    bad |= mk("m_start", &t_m_start, 0); bad |= mk("m_start_p", &t_m_start_p, 0);
+    bad |= mk("m_opts", &t_m_opts, 0); bad |= mk("m_opts_p", &t_m_opts_p, 0);
+    bad |= mk("m_hint", &t_m_hint, 0); bad |= mk("o_title", &t_o_title, 0); bad |= mk("o_hint", &t_o_hint, 0);
+    bad |= mk("o_music", &t_o_music, 0); bad |= mk("o_sfx", &t_o_sfx, 0); bad |= mk("o_hd", &t_o_hd, 0);
+    bad |= mk("o_cnt", &t_o_cnt, 0); bad |= mk("o_back", &t_o_back, 0);
+    bad |= mk("v_si", &t_v_si, 0); bad |= mk("v_no", &t_v_no, 0); bad |= mk("clics", &t_clics, 0);
+    for (int i = 0; i < 10; i++) { char dn[8]; snprintf(dn, sizeof dn, "d%d", i); bad |= mk(dn, &t_digit[i], 0); }
     bad |= mk("floor", &t_floor, 1);
     bad |= mk("flowery", &t_flowery, 0); bad |= mk("pose", &t_pose, 0);
     char nm[16];
@@ -592,7 +651,7 @@ static void update(const GameInput *in)
 {
     /* entrada */
     if (!secret_on) {
-        if (in->tap_down) tap_down();
+        if (in->tap_down) { tap_down(); if (clicks_total < 999999999) clicks_total++; }
         if (in->tap_up) tap_up();
         if (in->swap_down && !swap_locked) { swap_held = 1; do_swap(); }
     }
@@ -739,6 +798,8 @@ static void draw_scene(void)
     }
     draw_tex_xywh(&t_hint, cx - t_hint.w / 2.0f, (float)SH - t_hint.h - 4, (float)t_hint.w, (float)t_hint.h, 1);
 
+    draw_counter();
+
     /* escena secreta: arbol sobre fondo negro, aparece en .5 s y no tiene salida */
     if (secret_on) {
         float a = ease(E_EASE, clamp01((float)(g_now - secret_t0) / 500.0f));
@@ -748,29 +809,145 @@ static void draw_scene(void)
     gfx_end();
 }
 
+/* flecha de seleccion (pixel art con rectangulos) */
+static void draw_cursor(float x, float y, float h)
+{
+    float u = h / 9.0f;
+    for (int i = 0; i < 5; i++) {
+        float w = (i < 3 ? i + 1 : 5 - i) * u * 1.4f;
+        gfx_rect(x, y + i * u * 1.8f, w + u, u * 1.8f, 59, 31, 0, 1);
+    }
+}
+
 static void draw_start_screen(float frac, int ready)
 {
     gfx_begin(BG_R, BG_G, BG_B);
     float bw = SW * 0.7f; if (bw > 520) bw = 520;
     float bx = (SW - bw) / 2, by = SH * 0.38f;
     draw_tex_xywh(&t_title, (SW - t_title.w) / 2.0f, by - t_title.h - 28, (float)t_title.w, (float)t_title.h, 1);
-    gfx_rect(bx, by, bw, 28, 59, 31, 0, 1);
-    gfx_rect(bx + 4, by + 4, bw - 8, 20, 255, 243, 166, 1);
-    gfx_rect(bx + 4, by + 4, (bw - 8) * clamp01(frac), 20, 59, 31, 0, 1);
     if (!ready) {
+        gfx_rect(bx, by, bw, 28, 59, 31, 0, 1);
+        gfx_rect(bx + 4, by + 4, bw - 8, 20, 255, 243, 166, 1);
+        gfx_rect(bx + 4, by + 4, (bw - 8) * clamp01(frac), 20, 59, 31, 0, 1);
         draw_tex_xywh(&t_loading, (SW - t_loading.w) / 2.0f, by + 28 + 16, (float)t_loading.w, (float)t_loading.h, 1);
     } else {
-        const Tex *b = (g_now / 400) % 2 ? &t_start_p : &t_start;      /* el boton "respira" para que se vea que espera */
-        draw_tex_xywh(b, (SW - b->w) / 2.0f, by + 28 + 22.0f, (float)b->w, (float)b->h, 1);
+        /* menu: el boton elegido "respira" y lleva una flecha; el otro queda mas apagado */
+        const Tex *bt[2][2] = { { &t_m_start, &t_m_start_p }, { &t_m_opts, &t_m_opts_p } };
+        for (int i = 0; i < 2; i++) {
+            const Tex *b = (i == menu_sel && (g_now / 400) % 2) ? bt[i][1] : bt[i][0];
+            float x = (SW - b->w) / 2.0f, y = by - 10 + i * (b->h + 14.0f);
+            draw_tex_xywh(b, x, y, (float)b->w, (float)b->h, i == menu_sel ? 1.0f : 0.6f);
+            if (i == menu_sel) draw_cursor(x - 34, y + b->h / 2.0f - 14, 28);
+        }
+        draw_tex_xywh(&t_m_hint, (SW - t_m_hint.w) / 2.0f, (float)SH - t_m_hint.h - 12, (float)t_m_hint.w, (float)t_m_hint.h, 1);
     }
     gfx_end();
+}
+
+/* ---- Opciones ---- */
+enum { R_MUSIC, R_SFX, R_HD, R_CNT, R_BACK };
+static int opt_rows(int *rows)
+{
+    int n = 0;
+    rows[n++] = R_MUSIC; rows[n++] = R_SFX;
+#ifdef JARONA_HD
+    rows[n++] = R_HD;
+#endif
+    rows[n++] = R_CNT; rows[n++] = R_BACK;
+    return n;
+}
+
+static const Tex *row_label(int r)
+{
+    switch (r) { case R_MUSIC: return &t_o_music; case R_SFX: return &t_o_sfx; case R_HD: return &t_o_hd;
+                 case R_CNT: return &t_o_cnt; default: return &t_o_back; }
+}
+
+static void options_update(const GameInput *in)
+{
+    int rows[8], n = opt_rows(rows);
+    if (in->up_down)   opt_sel = (opt_sel + n - 1) % n;
+    if (in->down_down) opt_sel = (opt_sel + 1) % n;
+    int r = rows[opt_sel];
+    int d = (in->right_down ? 1 : 0) - (in->left_down ? 1 : 0);
+    if (r == R_MUSIC && d) { opt_music += d; if (opt_music < 0) opt_music = 0; if (opt_music > 10) opt_music = 10; apply_volumes(); }
+    if (r == R_SFX && d) {
+        opt_sfx += d; if (opt_sfx < 0) opt_sfx = 0; if (opt_sfx > 10) opt_sfx = 10;
+        apply_volumes(); snd_play(SFX_JARONA);                                  /* para oir el volumen elegido */
+    }
+    if (r == R_HD && (d || in->tap_down)) { opt_hd = !opt_hd; apply_hd(); }
+    if (r == R_CNT && (d || in->tap_down)) opt_counter = !opt_counter;
+    if ((r == R_BACK && in->tap_down) || in->swap_down) gstate = G_START;
+}
+
+static void draw_options(void)
+{
+    gfx_begin(BG_R, BG_G, BG_B);
+    draw_tex_xywh(&t_o_title, (SW - t_o_title.w) / 2.0f, 18, (float)t_o_title.w, (float)t_o_title.h, 1);
+    int rows[8], n = opt_rows(rows);
+    float rowh = 58, top = 18 + t_o_title.h + 26, lx = (SW - 600) / 2.0f, vx = lx + 350;
+    for (int i = 0; i < n; i++) {
+        int r = rows[i];
+        float y = top + i * rowh;
+        const Tex *l = row_label(r);
+        float a = i == opt_sel ? 1.0f : 0.65f;
+        if (i == opt_sel) draw_cursor(lx - 34, y + l->h / 2.0f - 14, 28);
+        draw_tex_xywh(l, lx, y, (float)l->w, (float)l->h, a);
+        if (r == R_MUSIC || r == R_SFX) {
+            int v = r == R_MUSIC ? opt_music : opt_sfx;
+            for (int k = 0; k < 10; k++) {                                      /* 10 barritas: llenas = volumen */
+                float bx = vx + k * 22.0f, bh = 14 + k * 2.0f;
+                gfx_rect(bx, y + l->h - bh, 18, bh, 59, 31, 0, a);
+                if (k >= v) gfx_rect(bx + 3, y + l->h - bh + 3, 12, bh - 6, 255, 243, 166, a);
+            }
+        } else if (r == R_HD || r == R_CNT) {
+            const Tex *t = (r == R_HD ? opt_hd : opt_counter) ? &t_v_si : &t_v_no;
+#ifdef JARONA_HD
+            if (r == R_HD && opt_hd && hd_state == 1) t = &t_loading;           /* cargando la pista HD (16 MB) */
+#endif
+            draw_tex_xywh(t, vx, y, (float)t->w, (float)t->h, a);
+        }
+    }
+    draw_tex_xywh(&t_o_hint, (SW - t_o_hint.w) / 2.0f, (float)SH - t_o_hint.h - 12, (float)t_o_hint.w, (float)t_o_hint.h, 1);
+    gfx_end();
+}
+
+/* ---- contador de clics (esquina superior izquierda) ---- */
+static void draw_counter(void)
+{
+    if (!opt_counter) return;
+    float x = 16, y = 12;
+    draw_tex_xywh(&t_clics, x, y, (float)t_clics.w, (float)t_clics.h, 1);
+    x += t_clics.w + 10;
+    char b[16]; snprintf(b, sizeof b, "%d", clicks_total);
+    for (const char *c = b; *c; c++) {
+        const Tex *d = &t_digit[*c - '0'];
+        draw_tex_xywh(d, x, y, (float)d->w, (float)d->h, 1);
+        x += d->w + 2;
+    }
+}
+
+static void begin_play(void)
+{
+    gstate = G_PLAY;
+    music_wanted = 1;
+    clicks_total = 0;
+    apply_volumes();
+    if (music_loaded) mixer_music_start();                 /* la musica empieza aqui y ya no se detiene */
+    omega_next = g_now + OM_MS;
+    g_prev = g_now;
 }
 
 void game_frame(uint32_t now_ms, const GameInput *in)
 {
     g_prev = g_now; g_now = (int32_t)now_ms;
     if (SW == 0) { SW = gfx_width(); SH = gfx_height(); }
-    if (gstate == G_START || gstate == G_PLAY) bg_poll();
+    if (gstate == G_START || gstate == G_PLAY || gstate == G_OPTIONS) {
+        bg_poll();
+#ifdef JARONA_HD
+        hd_poll();
+#endif
+    }
     switch (gstate) {
     case G_START: {
         /* La pantalla de carga termina cuando TODO esta cargado (musica, pista secreta y arbol) y el sonido de la consola
@@ -781,15 +958,17 @@ void game_frame(uint32_t now_ms, const GameInput *in)
         load_disp += (target - load_disp) * 0.12f;                        /* avance suave, sin saltos */
         if (start_ready && load_disp > 0.995f) load_disp = 1.0f;
         draw_start_screen(load_disp, start_ready && load_disp >= 0.999f);
-        if ((in->start_down || in->tap_down) && start_ready && load_disp >= 0.999f) {
-            gstate = G_PLAY;
-            music_wanted = 1;
-            if (music_loaded) mixer_music_start();                 /* la musica empieza aqui y ya no se detiene */
-            omega_next = g_now + OM_MS;
-            g_prev = g_now;
+        if (start_ready && load_disp >= 0.999f) {
+            if (in->up_down || in->down_down) menu_sel ^= 1;
+            if (in->start_down || (in->tap_down && menu_sel == 0)) begin_play();
+            else if (in->tap_down && menu_sel == 1) { opt_sel = 0; gstate = G_OPTIONS; }
         }
         break;
     }
+    case G_OPTIONS:
+        options_update(in);
+        if (gstate == G_OPTIONS) draw_options();
+        break;
     case G_PLAY:
         update(in);
         draw_scene();
@@ -803,9 +982,11 @@ void game_frame(uint32_t now_ms, const GameInput *in)
 
 const char *game_debug_state(void)
 {
-    static char b[160];
+    static char b[200];
     static const char *ph[] = { "tap1", "busy", "omega", "normal" };
-    snprintf(b, sizeof b, "%s taps=%d power=%d flash=%.2f slide=%.0f secret=%d swaplocked=%d",
-             ph[phase], taps, power_idx, flash_op, slide_x, secret_on, swap_locked);
+    static const char *gs[] = { "loading", "start", "options", "play", "error" };
+    snprintf(b, sizeof b, "%s taps=%d power=%d flash=%.2f slide=%.0f secret=%d swaplocked=%d | %s clicks=%d menu=%d opt=%d music=%d sfx=%d hd=%d counter=%d",
+             ph[phase], taps, power_idx, flash_op, slide_x, secret_on, swap_locked,
+             gs[gstate], clicks_total, menu_sel, opt_sel, opt_music, opt_sfx, opt_hd, opt_counter);
     return b;
 }

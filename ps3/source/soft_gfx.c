@@ -26,7 +26,7 @@ void soft_gfx_init(void)
 const uint32_t *soft_gfx_frame(void) { return bb; }
 
 typedef struct { int w, h, smooth; uint32_t *px; } Tex;     /* px: 0xAARRGGBB */
-#define MAX_TEX 64
+#define MAX_TEX 96
 static Tex texs[MAX_TEX];
 static int ntex;
 
